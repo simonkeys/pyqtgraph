@@ -64,10 +64,12 @@ class AxisItem(GraphicsWidget):
         self.orientation = orientation
 
         if orientation in {'left', 'right'}:
+            self.direction = 'vertical'
             self.label.setRotation(-90)
             # allow labels on vertical axis to extend above and below the length of the axis
             hide_overlapping_labels = False
         elif orientation in {'top', 'bottom'}:
+            self.direction = 'horizontal'
             # stop labels on horizontal axis from overlapping so vertical axis labels have room
             hide_overlapping_labels = True
         else:
@@ -1394,78 +1396,43 @@ class AxisItem(GraphicsWidget):
                 dstrings.append(e)
         return dstrings
 
-    def generateDrawSpecs(self, p):
-        """
-        Generate the drawing specifications for the axis, ticks, and labels.
-
-        This method determines all the coordinates and other information needed to draw
-        the axis, including tick positions, tick labels, and axis label. It returns a
-        tuple of values that are used to draw the axis. This is a good method to
-        override in subclasses that need more control over the appearance of the axis.
-
-        Parameters
-        ----------
-        p : QPainter
-            The painter used to draw the axis.
+    def getAxisGeometry(self):
+        """Returns information about the geometry of the axis itself.
+        
+        It is called by :meth:`~pyqtgraph.AxisItem.generateDrawSpecs` to prepare for drawing.
 
         Returns
         -------
-        tuple
-            A tuple containing the drawing specifications for the axis, ticks, and
-            labels. The tuple contains the following values:
+        tuple of objects
+            Items of the returned tuple are
+            lengthInPixels : Length of the axis in pixels
 
-            - ``axisSpec``: A tuple containing the pen, start point, and end point of
-              the axis line.
-            - ``tickSpecs``: A list of tuples, one for each tick. Each tuple contains
-              the pen, start point, and end point of the tick line.
-            - ``textSpecs``: A list of tuples, one for each tick label. Each tuple
-              contains the bounding rectangle, alignment flags, and text of the label.
-        
-        :meta private:
+
         """
-        profiler = debug.Profiler()
-        if self.style['tickFont'] is not None:
-            p.setFont(self.style['tickFont'])
         bounds = self.mapRectFromParent(self.geometry())
-
         linkedView = self.linkedView()
         if linkedView is None or self.grid is False:
             tickBounds = bounds
         else:
             tickBounds = linkedView.mapRectToItem(self, linkedView.boundingRect())
-
-        left_offset = -1.0
-        right_offset = 1.0
-        top_offset = -1.0
-        bottom_offset = 1.0
+        left_offset = top_offset = -1.0
+        right_offset = bottom_offset = 1.0
         if self.orientation == 'left':
             span = (bounds.topRight() + Point(left_offset, top_offset),
                     bounds.bottomRight() + Point(left_offset, bottom_offset))
-            tickStart = tickBounds.right()
-            tickStop = bounds.right()
-            tickDir = -1
-            axis = 0
+            transverseBounds = tickBounds.right(), bounds.right()
         elif self.orientation == 'right':
             span = (bounds.topLeft() + Point(right_offset, top_offset),
                     bounds.bottomLeft() + Point(right_offset, bottom_offset))
-            tickStart = tickBounds.left()
-            tickStop = bounds.left()
-            tickDir = 1
-            axis = 0
+            transverseBounds = tickBounds.left(), bounds.left()
         elif self.orientation == 'top':
             span = (bounds.bottomLeft() + Point(left_offset, top_offset),
                     bounds.bottomRight() + Point(right_offset, top_offset))
-            tickStart = tickBounds.bottom()
-            tickStop = bounds.bottom()
-            tickDir = -1
-            axis = 1
+            transverseBounds = tickBounds.bottom(), bounds.bottom()
         elif self.orientation == 'bottom':
             span = (bounds.topLeft() + Point(left_offset, bottom_offset),
                     bounds.topRight() + Point(right_offset, bottom_offset))
-            tickStart = tickBounds.top()
-            tickStop = bounds.top()
-            tickDir = 1
-            axis = 1
+            transverseBounds = tickBounds.top(), bounds.top()
         else:
             raise ValueError(
                 "self.orientation must be in {'left', 'right', 'top', 'bottom'}"
@@ -1473,11 +1440,12 @@ class AxisItem(GraphicsWidget):
         ## determine size of this item in pixels
         points = list(map(self.mapToDevice, span))
         if None in points:
-            return
-        lengthInPixels = Point(points[1] - points[0]).length()
-        if lengthInPixels == 0:
-            return
+            lengthInPixels = 0
+        else:
+            lengthInPixels = Point(points[1] - points[0]).length()
+        return lengthInPixels, span, transverseBounds
 
+    def getTickLevels(self, lengthInPixels):
         # Determine major / minor / subminor axis ticks
         if self._tickLevels is None:
             tickLevels = self.tickValues(self.range[0], self.range[1], lengthInPixels)
@@ -1494,25 +1462,26 @@ class AxisItem(GraphicsWidget):
                 for val, strn in level:
                     values.append(val)
                     strings.append(strn)
+        return tickLevels, tickStrings
 
+    def getTickMapping(self):
         ## determine mapping between tick values and local coordinates
+        bounds = self.mapRectFromParent(self.geometry())
         dif = self.range[1] - self.range[0]
         if dif == 0:
             xScale = 1
             offset = 0
-        elif axis == 0:
+        elif self.direction == 'vertical':
             xScale = -bounds.height() / dif
             offset = self.range[0] * xScale - bounds.height()
         else:
             xScale = bounds.width() / dif
             offset = self.range[0] * xScale
 
-        xRange = [x * xScale - offset for x in self.range]
-        xMin = min(xRange)
-        xMax = max(xRange)
+        xRange = [x * xScale - offset for x in self.range]        
+        return sorted(xRange), xScale, offset
 
-        profiler('init')
-
+    def computeTickCoordinates(self, tickLevels, lengthInPixels, transverseBounds, xRange, xScale, offset):
         tickPositions = [] # remembers positions of previously drawn ticks
 
         ## compute coordinates to draw ticks
@@ -1524,6 +1493,8 @@ class AxisItem(GraphicsWidget):
 
             ## length of tick
             tickLength = self.style['tickLength'] / ((i*0.5)+1.0)
+            if self.direction in ['left', 'top']:
+                tickLength *= -1
 
             lineAlpha = self.style["tickAlpha"]
             if lineAlpha is None:
@@ -1549,24 +1520,26 @@ class AxisItem(GraphicsWidget):
             for v in ticks:
                 ## determine actual position to draw this tick
                 x = (v * xScale) - offset
-                if x < xMin or x > xMax:  ## last check to make sure no out-of-bounds ticks are drawn
+                if x < xRange[0] or x > xRange[1]:  ## last check to make sure no out-of-bounds ticks are drawn
                     tickPositions[i].append(None)
                     continue
                 tickPositions[i].append(x)
 
-                p1 = [x, x]
-                p2 = [x, x]
-                p1[axis] = tickStart
-                p2[axis] = tickStop
+                beg, end = transverseBounds
                 if self.grid is False:
-                    p2[axis] += tickLength*tickDir
+                    end += tickLength
+                if self.direction == 'horizontal':
+                    p1, p2 = [x, beg], [x, end]
+                else:
+                    p1, p2 = [beg, x], [end, x]
                 tickSpecs.append((tickPen, Point(p1), Point(p2)))
-        profiler('compute ticks')
 
+        return tickPositions, tickSpecs
 
+    def getAxisSpec(self, span, tickPositions):
         if self.style['stopAxisAtTick'][0] is True:
             minTickPosition = min(map(min, tickPositions))
-            if axis == 0:
+            if self.direction == 'vertical':
                 stop = max(span[0].y(), minTickPosition)
                 span[0].setY(stop)
             else:
@@ -1574,16 +1547,17 @@ class AxisItem(GraphicsWidget):
                 span[0].setX(stop)
         if self.style['stopAxisAtTick'][1] is True:
             maxTickPosition = max(map(max, tickPositions))
-            if axis == 0:
+            if self.direction == 'vertical':
                 stop = min(span[1].y(), maxTickPosition)
                 span[1].setY(stop)
             else:
                 stop = min(span[1].x(), maxTickPosition)
                 span[1].setX(stop)
-        axisSpec = (self.pen(), span[0], span[1])
+        axisSpec = (self.pen(), *span)
+        return axisSpec
 
-
-        textOffset = self.style['tickTextOffset'][axis]  ## spacing between axis and text
+    def getTextSpecs(self, p, lengthInPixels, tickLevels, tickPositions, tickStrings, transverseBounds):
+        textOffset = self.style['tickTextOffset'][self.direction == 'horizontal']  ## spacing between axis and text
         textSize2 = 0
         lastTextSize2 = 0
         textRects = []
@@ -1591,7 +1565,7 @@ class AxisItem(GraphicsWidget):
 
         # If values are hidden, return early
         if not self.style['showValues']:
-            return (axisSpec, tickSpecs, textSpecs)
+            return textSpecs
 
         for i in range(min(len(tickLevels), self.style['maxTextLevel']+1)):
             ## Get the list of strings to display for this level
@@ -1625,7 +1599,7 @@ class AxisItem(GraphicsWidget):
 
             if textRects:
                 ## measure all text, make sure there's enough room
-                if axis == 0:
+                if self.direction == 'vertical':
                     textSize = np.sum([r.height() for r in textRects])
                     textSize2 = np.max([r.width() for r in textRects])
                 else:
@@ -1660,20 +1634,21 @@ class AxisItem(GraphicsWidget):
                 height = textRect.height()
                 width = textRect.width()
                 offset = max(0,self.style['tickLength']) + textOffset
+                tickStop = transverseBounds[1]
 
                 rect = QtCore.QRectF()
                 if self.orientation == 'left':
                     alignFlags = QtCore.Qt.AlignmentFlag.AlignRight|QtCore.Qt.AlignmentFlag.AlignVCenter
-                    rect = QtCore.QRectF(tickStop-offset-width, x-(height/2), width, height)
+                    rect = QtCore.QRectF(tickStop - offset-width, x - (height/2), width, height)
                 elif self.orientation == 'right':
                     alignFlags = QtCore.Qt.AlignmentFlag.AlignLeft|QtCore.Qt.AlignmentFlag.AlignVCenter
-                    rect = QtCore.QRectF(tickStop+offset, x-(height/2), width, height)
+                    rect = QtCore.QRectF(tickStop + offset, x - (height/2), width, height)
                 elif self.orientation == 'top':
                     alignFlags = QtCore.Qt.AlignmentFlag.AlignHCenter|QtCore.Qt.AlignmentFlag.AlignBottom
-                    rect = QtCore.QRectF(x-width/2., tickStop-offset-height, width, height)
+                    rect = QtCore.QRectF(x-width/2., tickStop - offset - height, width, height)
                 elif self.orientation == 'bottom':
                     alignFlags = QtCore.Qt.AlignmentFlag.AlignHCenter|QtCore.Qt.AlignmentFlag.AlignTop
-                    rect = QtCore.QRectF(x-width/2., tickStop+offset, width, height)
+                    rect = QtCore.QRectF(x-width/2., tickStop + offset, width, height)
 
                 textFlags = alignFlags | QtCore.Qt.TextFlag.TextDontClip
                 br = self.boundingRect()
@@ -1683,11 +1658,55 @@ class AxisItem(GraphicsWidget):
                     continue
 
                 textSpecs.append((rect, textFlags, vstr))
-        profiler('compute text')
 
         ## update max text size if needed.
         self._updateMaxTextSize(lastTextSize2)
 
+        return textSpecs
+
+    def generateDrawSpecs(self, p):
+        """
+        Generate the drawing specifications for the axis, ticks, and labels.
+
+        This method determines all the coordinates and other information needed to draw
+        the axis, including tick positions, tick labels, and axis label. It returns a
+        tuple of values that are used to draw the axis. This is a good method to
+        override in subclasses that need more control over the appearance of the axis.
+
+        Parameters
+        ----------
+        p : QPainter
+            The painter used to draw the axis.
+
+        Returns
+        -------
+        tuple
+            A tuple containing the drawing specifications for the axis, ticks, and
+            labels. The tuple contains the following values:
+
+            - ``axisSpec``: A tuple containing the pen, start point, and end point of
+              the axis line.
+            - ``tickSpecs``: A list of tuples, one for each tick. Each tuple contains
+              the pen, start point, and end point of the tick line.
+            - ``textSpecs``: A list of tuples, one for each tick label. Each tuple
+              contains the bounding rectangle, alignment flags, and text of the label.
+        
+        :meta private:
+        """
+        profiler = debug.Profiler()
+        if self.style['tickFont'] is not None:
+            p.setFont(self.style['tickFont'])
+        lengthInPixels, span, transverseBounds = self.getAxisGeometry()
+        if not lengthInPixels: 
+            return
+        tickLevels, tickStrings = self.getTickLevels(lengthInPixels)
+        xRange, xScale, offset = self.getTickMapping()
+        profiler('init')
+        tickPositions, tickSpecs = self.computeTickCoordinates(tickLevels, lengthInPixels, transverseBounds, xRange, xScale, offset)
+        profiler('compute ticks')
+        axisSpec = self.getAxisSpec(span, tickPositions)
+        textSpecs = self.getTextSpecs(p, lengthInPixels, tickLevels, tickPositions, tickStrings, transverseBounds)
+        profiler('compute text')
         return axisSpec, tickSpecs, textSpecs
 
     def drawPicture(self, p, axisSpec, tickSpecs, textSpecs):

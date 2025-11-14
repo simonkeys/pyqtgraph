@@ -6,6 +6,58 @@ import pyqtgraph as pg
 
 app = pg.mkQApp()
 
+def test_AxisItem_left_ticks(monkeypatch):
+    # Test positions and text of ticks in linear and log mode for a left side axis
+    def test_left_linear_ticks(p, axisSpec, tickSpecs, textSpecs):
+        # Tick y positions
+        assert [round(t[-1].y(), 1) for t in tickSpecs] == [282.0, 199.1, 116.1, 33.2, 240.5, 157.6, 74.6, 273.7, 265.4, 257.1, 248.8, 232.2, 223.9, 215.6, 207.4, 190.8, 182.5, 174.2, 165.9, 149.3, 141.0, 132.7, 124.4, 107.8, 99.5, 91.2, 82.9, 66.4, 58.1, 49.8, 41.5, 24.9, 16.6, 8.3] 
+        # Tick text
+        assert [t[-1] for t in textSpecs] ==  ['-1', '0', '1', '2', '-0.5', '0.5', '1.5']
+
+    def test_left_log_ticks(p, axisSpec, tickSpecs, textSpecs):
+        # Tick y positions
+        assert [round(t[-1].y(), 1) for t in tickSpecs] == [266.9, 252.5, 240.7, 230.8, 222.2, 214.6, 207.8, 163.1, 137.0, 118.4, 104.0, 92.3, 82.4, 73.8, 66.2, 59.4, 14.7]
+        # Tick text
+        assert [t[-1] for t in textSpecs] == ['0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10¹', '2·10¹']
+
+    axis = pg.AxisItem('left')
+    axis.setRange(-1, 2.4)
+    win = pg.GraphicsLayoutWidget(size=(300, 300))
+    win.addItem(axis)
+    monkeypatch.setattr(axis, "drawPicture", test_left_linear_ticks)
+    win.show()
+    app.processEvents()
+    axis.setLogMode(True)
+    monkeypatch.setattr(axis, "drawPicture", test_left_log_ticks)
+    axis.setRange(-.5, 1.4)
+    app.processEvents()
+    win.close()
+
+def test_AxisItem_bottom_ticks(monkeypatch):
+    # Test positions and text of ticks in linear and log mode for a bottom side axis
+    def test_left_linear_ticks(p, axisSpec, tickSpecs, textSpecs):
+        # Tick x positions
+        assert [round(t[-1].x(), 1) for t in tickSpecs] == [0.0, 82.9, 165.9, 248.8, 41.5, 124.4, 207.4, 8.3, 16.6, 24.9, 33.2, 49.8, 58.1, 66.4, 74.6, 91.2, 99.5, 107.8, 116.1, 132.7, 141.0, 149.3, 157.6, 174.2, 182.5, 190.8, 199.1, 215.6, 223.9, 232.2, 240.5, 257.1, 265.4, 273.7, 282.0]
+        # Tick text
+        assert [t[-1] for t in textSpecs] == ['0', '1', '2', '-0.5', '0.5', '1.5']
+
+    def test_left_log_ticks(p, axisSpec, tickSpecs, textSpecs):
+        # Tick x positions
+        assert [round(t[-1].x(), 1) for t in tickSpecs] == [0.0, 82.9, 165.9, 248.8, 25.0, 39.6, 49.9, 58.0, 64.5, 70.1, 74.9, 79.1, 82.9, 107.9, 122.5, 132.9, 140.9, 147.5, 153.0, 157.8, 162.1, 165.9, 190.9, 205.5, 215.8, 223.9, 230.4, 236.0, 240.8, 245.0, 248.8, 273.8]
+        # Tick text
+        assert [t[-1] for t in textSpecs] == ['1', '10¹', '10²']
+
+    axis = pg.AxisItem('bottom')
+    axis.setRange(-1, 2.4)
+    win = pg.GraphicsLayoutWidget(size=(300, 300))
+    win.addItem(axis)
+    monkeypatch.setattr(axis, "drawPicture", test_left_linear_ticks)
+    win.show()
+    app.processEvents()
+    axis.setLogMode(True)
+    monkeypatch.setattr(axis, "drawPicture", test_left_log_ticks)
+    app.processEvents()
+    win.close()
 
 def test_AxisItem_stopAxisAtTick(monkeypatch):
     def test_bottom(p, axisSpec, tickSpecs, textSpecs):

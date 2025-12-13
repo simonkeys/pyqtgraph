@@ -108,7 +108,7 @@ class ViewBox(GraphicsWidget):
     NamedViews = weakref.WeakValueDictionary()   # name: ViewBox
     AllViews = weakref.WeakKeyDictionary()       # ViewBox: None
 
-    def __init__(self, parent=None, border=None, lockAspect=False, enableMouse=True, invertY=False, enableMenu=True, name=None, invertX=False, defaultPadding=0.02):
+    def __init__(self, parent=None, border=None, lockAspect=False, enableMouse=True, invertY=False, enableMenu=True, name=None, invertX=False, defaultPadding=0.02, dataTransform=None):
         """
         =================  =============================================================
         **Arguments:**
@@ -177,6 +177,7 @@ class ViewBox(GraphicsWidget):
                 }
 
         }
+        self.dataTransform = dataTransform or QtGui.QTransform()
         self._updatingRange = False  ## Used to break recursive loops. See updateAutoRange.
         self._itemBoundsCache = weakref.WeakKeyDictionary()
 
@@ -724,6 +725,7 @@ class ViewBox(GraphicsWidget):
             bounds = self.mapFromItemToView(item, item.boundingRect()).boundingRect()
 
         if bounds is not None:
+            if self.dataTransform: bounds = self.dataTransform.mapRect(bounds)
             self.setRange(bounds, padding=padding)
 
     def suggestPadding(self, axis):
@@ -1726,6 +1728,7 @@ class ViewBox(GraphicsWidget):
         m.scale(scale[0], scale[1])
         st = Point(vr.center())
         m.translate(-st[0], -st[1])
+        if self.dataTransform: m = self.dataTransform * m
 
         self.childGroup.setTransform(m)
         self._matrixNeedsUpdate = False

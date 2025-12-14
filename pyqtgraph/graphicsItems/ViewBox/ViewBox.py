@@ -725,7 +725,7 @@ class ViewBox(GraphicsWidget):
             bounds = self.mapFromItemToView(item, item.boundingRect()).boundingRect()
 
         if bounds is not None:
-            if self.dataTransform: bounds = self.dataTransform.mapRect(bounds)
+            # if self.dataTransform: bounds = self.dataTransform.mapRect(bounds)
             self.setRange(bounds, padding=padding)
 
     def suggestPadding(self, axis):
@@ -1315,6 +1315,7 @@ class ViewBox(GraphicsWidget):
         self._resetTarget()
         self.scaleBy(s, center)
         ev.accept()
+        mask = np.array(self.dataTransform.map(*np.array(mask).astype(float)))
         self.sigRangeChangedManually.emit(mask)
 
     def mouseClickEvent(self, ev):
@@ -1367,12 +1368,11 @@ class ViewBox(GraphicsWidget):
                 tr = self.childGroup.transform()
                 tr = fn.invertQTransform(tr)
                 tr = tr.map(dif*mask) - tr.map(Point(0,0))
-
-                x = tr.x() if mask[0] == 1 else None
-                y = tr.y() if mask[1] == 1 else None
+                x = tr.x()
+                y = tr.y()
 
                 self._resetTarget()
-                if x is not None or y is not None:
+                if x or y:
                     self.translateBy(x=x, y=y)
                 self.sigRangeChangedManually.emit(self.state['mouseEnabled'])
         elif ev.button() & QtCore.Qt.MouseButton.RightButton:
@@ -1713,6 +1713,7 @@ class ViewBox(GraphicsWidget):
         vr = self.viewRect()
         if vr.height() == 0 or vr.width() == 0:
             return
+        if self.dataTransform: vr = self.dataTransform.mapRect(vr)
         scale = Point(bounds.width()/vr.width(), bounds.height()/vr.height())
         if not self.state['yInverted']:
             scale = scale * Point(1, -1)

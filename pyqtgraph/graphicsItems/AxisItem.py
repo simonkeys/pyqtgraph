@@ -887,13 +887,30 @@ class AxisItem(GraphicsWidget):
         """
         return None if self._linkedView is None else self._linkedView()
 
+    def physicalAxisDirection(self):
+        return [int(self.orientation in ['top', 'bottom']), int(self.orientation in ['left', 'right'])]
+
+    def logicalAxisDirection(self):
+        vector = self.physicalAxisDirection()
+        if self.linkedView() is None:
+            return vector
+        vector = self.linkedView().dataTransform.inverted()[0].map(QtCore.QPoint(*vector))
+        return [vector.x(), vector.y()]
+
+    def physicalAxis(self):
+        return self.physicalAxisDirection()[1]
+
+    def logicalAxis(self):
+        """Return 0 if represents an x axis, 1 if represents a y axis."""
+        return int(bool(self.logicalAxisDirection()[1]))
+
     def _linkToView_internal(self, view):
         # We need this code to be available without override,
         # even though DateAxisItem overrides the user-side linkToView method
         self.unlinkFromView()
 
         self._linkedView = weakref.ref(view)
-        if self.orientation in ['right', 'left']:
+        if self.logicalAxis():
             view.sigYRangeChanged.connect(self.linkedViewChanged)
         else:
             view.sigXRangeChanged.connect(self.linkedViewChanged)
@@ -920,7 +937,7 @@ class AxisItem(GraphicsWidget):
         self._linkedView = None
         if oldView is not None:
             oldView.sigResized.disconnect(self.linkedViewChanged)
-            if self.orientation in ['right', 'left']:
+            if self.logicalAxis():
                 oldView.sigYRangeChanged.disconnect(self.linkedViewChanged)
             else:
                 oldView.sigXRangeChanged.disconnect(self.linkedViewChanged)
@@ -938,20 +955,22 @@ class AxisItem(GraphicsWidget):
         newRange : tuple of float, float, optional
             The new range of the view, by default None.
         """
-        if self.orientation in ['right', 'left']:
-            if newRange is None:
-                newRange = view.viewRange()[1]
-            if view.yInverted():
-                self.setRange(*newRange[::-1])
-            else:
-                self.setRange(*newRange)
-        else:
-            if newRange is None:
-                newRange = view.viewRange()[0]
-            if view.xInverted():
-                self.setRange(*newRange[::-1])
-            else:
-                self.setRange(*newRange)
+        # if newRange is None
+        rect = view.viewRect() 
+        newRange = [[rect.left(), rect.right()], [rect.top(), rect.bottom()]]
+        invert = self.logicalAxisDirection()[self.logicalAxis()]
+        self.setRange(*newRange[self.logicalAxis()][::invert])
+
+        # if self.logicalAxis():
+        #     if view.yInverted():
+        #         self.setRange(*newRange[::-1])
+        #     else:
+        #         self.setRange(*newRange)
+        # else:
+        #     if view.xInverted():
+        #         self.setRange(*newRange[::-1])
+        #     else:
+        #         self.setRange(*newRange)
 
     def boundingRect(self):
         m = 0
@@ -1782,10 +1801,7 @@ class AxisItem(GraphicsWidget):
             return
         else:
             # pass event to linked viewbox with appropriate single axis zoom parameter
-            if self.orientation in ['left', 'right']:
-                lv.wheelEvent(event, axis=1)
-            else:
-                lv.wheelEvent(event, axis=0)
+            lv.wheelEvent(event, axis=self.logicalAxis())
         event.accept()
 
     def mouseDragEvent(self, event):
@@ -1797,10 +1813,7 @@ class AxisItem(GraphicsWidget):
             event.ignore()
             return
         # otherwise pass event to linked viewbox with appropriate single axis parameter
-        if self.orientation in ['left', 'right']:
-            return lv.mouseDragEvent(event, axis=1)
-        else:
-            return lv.mouseDragEvent(event, axis=0)
+        return lv.mouseDragEvent(event, axis=self.physicalAxis())
 
     def mouseClickEvent(self, event):
         lv = self.linkedView()
